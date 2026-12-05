@@ -17,6 +17,8 @@ limitations under the License.
 package functional_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2" //revive:disable:dot-imports
 	. "github.com/onsi/gomega"    //revive:disable:dot-imports
 
@@ -26,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -511,4 +514,77 @@ var _ = Describe("AnsibleTest controller", func() {
 		})
 	})
 
+})
+
+var _ = Describe("AnsibleTest webhook", func() {
+	var ansibleTestName types.NamespacedName
+	var webhookClient client.Client
+	var warnings *admissionWarnings
+
+	BeforeEach(func() {
+		ansibleTestName = types.NamespacedName{
+			Name:      "ansibletest-tests",
+			Namespace: namespace,
+		}
+		webhookClient, warnings = NewWebhookClient()
+	})
+
+	Context("validation", func() {
+		It("rejects a CR name that exceeds the DNS label limit", func() {
+			ansibleTestName.Name = strings.Repeat("t", validation.DNS1123LabelMaxLength)
+
+			_, err := CreateWithWebhookClient(webhookClient, "AnsibleTest", ansibleTestName, GetDefaultAnsibleTestSpec())
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("exceeds the maximum"))
+		})
+
+		It("rejects a workflow step whose pod name exceeds the DNS label limit", func() {
+			spec := GetDefaultAnsibleTestSpec()
+			stepNameLen := validation.DNS1123LabelMaxLength - len(ansibleTestName.Name) - len("-s00-")
+			spec["workflow"] = []map[string]any{{
+				"stepName": strings.Repeat("s", stepNameLen),
+			}}
+
+			_, err := CreateWithWebhookClient(webhookClient, "AnsibleTest", ansibleTestName, spec)
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("exceeds the maximum"))
+		})
+	})
+
+	Context("warnings", func() {
+		It("warns when privileged mode is enabled", func() {
+			spec := GetDefaultAnsibleTestSpec()
+			spec["privileged"] = true
+			obj, err := CreateWithWebhookClient(webhookClient, "AnsibleTest", ansibleTestName, spec)
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(1))
+		})
+
+		It("emits an additional warning for a privileged workflow without SELinuxLevel", func() {
+			spec := GetDefaultAnsibleTestSpec()
+			spec["privileged"] = true
+			spec["workflow"] = []map[string]any{{"stepName": "first-step"}}
+			obj, err := CreateWithWebhookClient(webhookClient, "AnsibleTest", ansibleTestName, spec)
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(2))
+		})
+
+		It("warns when the spec is updated", func() {
+			obj, err := CreateWithWebhookClient(webhookClient, "AnsibleTest", ansibleTestName, GetDefaultAnsibleTestSpec())
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+			Expect(*warnings).To(BeEmpty())
+
+			Eventually(func(g Gomega) {
+				instance := GetAnsibleTest(ansibleTestName)
+				instance.Spec.AnsibleGitBranch = "main"
+				g.Expect(webhookClient.Update(ctx, instance)).To(Succeed())
+			}, timeout, interval).Should(Succeed())
+			Expect(*warnings).ToNot(BeEmpty())
+		})
+	})
 })

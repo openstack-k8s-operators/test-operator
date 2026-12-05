@@ -18,6 +18,7 @@ package functional_test
 
 import (
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2" //revive:disable:dot-imports
 	. "github.com/onsi/gomega"    //revive:disable:dot-imports
@@ -29,7 +30,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	testv1 "github.com/openstack-k8s-operators/test-operator/api/v1beta1"
 )
 
 var _ = Describe("Tempest controller", func() {
@@ -402,16 +406,6 @@ var _ = Describe("Tempest controller", func() {
 	})
 
 	When("A Tempest instance is created with extraRPMs", func() {
-		It("rejects the CR when privileged mode is disabled", func() {
-			tempest := BuildTempest(tempestName)
-			tempest.Spec.TempestRun.ExtraRPMs = []string{
-				"https://example.com/test.rpm",
-			}
-			err := k8sClient.Create(ctx, tempest)
-			Expect(err).Should(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("Privileged"))
-		})
-
 		It("accepts the CR when privileged mode is enabled", func() {
 			spec := GetDefaultTempestSpec()
 			spec["tempestRun"].(map[string]any)["extraRPMs"] = []string{
@@ -715,6 +709,129 @@ var _ = Describe("Tempest controller", func() {
 					corev1.ConditionFalse,
 				)
 			})
+		})
+	})
+})
+
+var _ = Describe("Tempest webhook", func() {
+	var tempestName types.NamespacedName
+	var webhookClient client.Client
+	var warnings *admissionWarnings
+
+	BeforeEach(func() {
+		tempestName = types.NamespacedName{
+			Name:      "tempest-tests",
+			Namespace: namespace,
+		}
+		webhookClient, warnings = NewWebhookClient()
+	})
+
+	Context("defaulting", func() {
+		When("the CR is created without a container image", func() {
+			It("defaults the tempest container image", func() {
+				obj, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, GetDefaultTempestSpec())
+				Expect(err).To(Succeed())
+				DeferCleanup(th.DeleteInstance, obj)
+
+				Expect(GetTempest(tempestName).Spec.ContainerImage).To(
+					Equal(testv1.DefaultTempestContainerImageURL))
+			})
+		})
+
+		When("the CR is created without tempestconfRun", func() {
+			It("defaults tempestconfRun create to true", func() {
+				obj, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, GetDefaultTempestSpec())
+				Expect(err).To(Succeed())
+				DeferCleanup(th.DeleteInstance, obj)
+
+				Expect(GetTempest(tempestName).Spec.TempestconfRun.Create).To(BeTrue())
+			})
+		})
+	})
+
+	Context("validation", func() {
+		It("rejects a CR name that exceeds the DNS label limit", func() {
+			tempestName.Name = strings.Repeat("t", validation.DNS1123LabelMaxLength)
+
+			_, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, GetDefaultTempestSpec())
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("exceeds the maximum"))
+		})
+
+		It("rejects a workflow step whose pod name exceeds the DNS label limit", func() {
+			spec := GetDefaultTempestSpec()
+			stepNameLen := validation.DNS1123LabelMaxLength - len(tempestName.Name) - len("-s00-")
+			spec["workflow"] = []map[string]any{{
+				"stepName": strings.Repeat("s", stepNameLen),
+			}}
+
+			_, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, spec)
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("exceeds the maximum"))
+		})
+
+		It("rejects debug mode combined with workflow", func() {
+			spec := GetDefaultTempestSpec()
+			spec["debug"] = true
+			spec["workflow"] = []map[string]any{{"stepName": "debug-step"}}
+
+			_, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, spec)
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("must be empty to run debug mode"))
+		})
+
+		It("rejects extraRPMs without privileged mode", func() {
+			spec := GetDefaultTempestSpec()
+			spec["tempestRun"].(map[string]any)["extraRPMs"] = []string{"https://example.com/test.rpm"}
+
+			_, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, spec)
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("Privileged is required"))
+		})
+	})
+
+	Context("warnings", func() {
+		It("emits no warnings for a default CR", func() {
+			obj, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, GetDefaultTempestSpec())
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(BeEmpty())
+		})
+
+		It("warns when privileged mode is enabled", func() {
+			spec := GetDefaultTempestSpec()
+			spec["privileged"] = true
+			obj, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, spec)
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(1))
+		})
+
+		It("emits an additional warning for a privileged workflow without SELinuxLevel", func() {
+			spec := GetDefaultTempestSpec()
+			spec["privileged"] = true
+			spec["workflow"] = []map[string]any{{"stepName": "first-step"}}
+			obj, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, spec)
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(2))
+		})
+
+		It("warns when the spec is updated", func() {
+			obj, err := CreateWithWebhookClient(webhookClient, "Tempest", tempestName, GetDefaultTempestSpec())
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+			Expect(*warnings).To(BeEmpty())
+
+			Eventually(func(g Gomega) {
+				instance := GetTempest(tempestName)
+				instance.Spec.TempestRun.IncludeList += ".changed"
+				g.Expect(webhookClient.Update(ctx, instance)).To(Succeed())
+			}, timeout, interval).Should(Succeed())
+			Expect(*warnings).ToNot(BeEmpty())
 		})
 	})
 })

@@ -27,6 +27,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 )
 
 const (
@@ -58,6 +60,27 @@ func CreateUnstructured(rawObj map[string]any) *unstructured.Unstructured {
 		ctx, k8sClient, unstructuredObj, func() error { return nil })
 	Expect(err).ShouldNot(HaveOccurred())
 	return unstructuredObj
+}
+
+// CreateWithWebhookClient returns the create error instead of asserting it,
+// so that rejected creates can be tested.
+func CreateWithWebhookClient(
+	webhookClient client.Client,
+	kind string,
+	name types.NamespacedName,
+	spec map[string]any,
+) (*unstructured.Unstructured, error) {
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "test.openstack.org/v1beta1",
+		"kind":       kind,
+		"metadata": map[string]any{
+			"name":      name.Name,
+			"namespace": name.Namespace,
+		},
+		"spec": spec,
+	}}
+	err := webhookClient.Create(ctx, obj)
+	return obj, err
 }
 
 // CreateCommonOpenstackResources creates ConfigMap and Secret needed by all tests
@@ -277,6 +300,25 @@ func GetTestOperatorPod(namespace string, instanceName string) *corev1.Pod {
 	return &pod
 }
 
+// Webhook helpers
+type admissionWarnings []string
+
+func (w *admissionWarnings) HandleWarningHeader(code int, _ string, message string) {
+	if code != 299 || len(message) == 0 {
+		return
+	}
+	*w = append(*w, message)
+}
+
+func NewWebhookClient() (client.Client, *admissionWarnings) {
+	warnings := &admissionWarnings{}
+	webhookConfig := rest.CopyConfig(cfg)
+	webhookConfig.WarningHandler = warnings
+	webhookClient, err := client.New(webhookConfig, client.Options{Scheme: scheme.Scheme})
+	Expect(err).ToNot(HaveOccurred())
+	return webhookClient, warnings
+}
+
 // AnsibleTest helpers
 func CreateAnsibleTest(name types.NamespacedName, spec map[string]any) client.Object {
 	raw := map[string]any{
@@ -383,20 +425,6 @@ func CreateTempest(name types.NamespacedName, spec map[string]any) client.Object
 		"spec": spec,
 	}
 	return CreateUnstructured(raw)
-}
-
-func BuildTempest(name types.NamespacedName) *testv1.Tempest {
-	return &testv1.Tempest{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name.Name,
-			Namespace: name.Namespace,
-		},
-		Spec: testv1.TempestSpec{
-			TempestRun: testv1.TempestRunSpec{
-				IncludeList: "tempest.api.identity.v3",
-			},
-		},
-	}
 }
 
 func GetTempest(name types.NamespacedName) *testv1.Tempest {
