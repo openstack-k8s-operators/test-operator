@@ -17,6 +17,8 @@ limitations under the License.
 package functional_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2" //revive:disable:dot-imports
 	. "github.com/onsi/gomega"    //revive:disable:dot-imports
 
@@ -26,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -589,6 +592,97 @@ var _ = Describe("Tobiko controller", func() {
 					corev1.ConditionFalse,
 				)
 			})
+		})
+	})
+})
+
+var _ = Describe("Tobiko webhook", func() {
+	var tobikoName types.NamespacedName
+	var webhookClient client.Client
+	var warnings *admissionWarnings
+
+	BeforeEach(func() {
+		tobikoName = types.NamespacedName{
+			Name:      "tobiko-tests",
+			Namespace: namespace,
+		}
+		webhookClient, warnings = NewWebhookClient()
+	})
+
+	Context("validation", func() {
+		It("rejects a CR name that exceeds the DNS label limit", func() {
+			tobikoName.Name = strings.Repeat("t", validation.DNS1123LabelMaxLength)
+
+			_, err := CreateWithWebhookClient(webhookClient, "Tobiko", tobikoName, GetDefaultTobikoSpec())
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("exceeds the maximum"))
+		})
+
+		It("rejects a workflow step whose pod name exceeds the DNS label limit", func() {
+			spec := GetDefaultTobikoSpec()
+			stepNameLen := validation.DNS1123LabelMaxLength - len(tobikoName.Name) - len("-s00-")
+			spec["workflow"] = []map[string]any{{
+				"stepName": strings.Repeat("s", stepNameLen),
+			}}
+
+			_, err := CreateWithWebhookClient(webhookClient, "Tobiko", tobikoName, spec)
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("exceeds the maximum"))
+		})
+
+		It("rejects debug mode combined with workflow", func() {
+			spec := GetDefaultTobikoSpec()
+			spec["debug"] = true
+			spec["workflow"] = []map[string]any{{"stepName": "debug-step"}}
+
+			_, err := CreateWithWebhookClient(webhookClient, "Tobiko", tobikoName, spec)
+			Expect(err).Should(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("must be empty to run debug mode"))
+		})
+	})
+
+	Context("warnings", func() {
+		It("warns when privileged mode is disabled", func() {
+			obj, err := CreateWithWebhookClient(webhookClient, "Tobiko", tobikoName, GetDefaultTobikoSpec())
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(1))
+		})
+
+		It("warns when privileged mode is enabled", func() {
+			spec := GetDefaultTobikoSpec()
+			spec["privileged"] = true
+			obj, err := CreateWithWebhookClient(webhookClient, "Tobiko", tobikoName, spec)
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(1))
+		})
+
+		It("emits an additional warning for a privileged workflow without SELinuxLevel", func() {
+			spec := GetDefaultTobikoSpec()
+			spec["privileged"] = true
+			spec["workflow"] = []map[string]any{{"stepName": "first-step"}}
+			obj, err := CreateWithWebhookClient(webhookClient, "Tobiko", tobikoName, spec)
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(2))
+		})
+
+		It("warns when the spec is updated", func() {
+			obj, err := CreateWithWebhookClient(webhookClient, "Tobiko", tobikoName, GetDefaultTobikoSpec())
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+			warningCount := len(*warnings)
+
+			Eventually(func(g Gomega) {
+				instance := GetTobiko(tobikoName)
+				instance.Spec.PytestAddopts = "-v"
+				g.Expect(webhookClient.Update(ctx, instance)).To(Succeed())
+			}, timeout, interval).Should(Succeed())
+			Expect(len(*warnings)).To(BeNumerically(">", warningCount))
 		})
 	})
 })

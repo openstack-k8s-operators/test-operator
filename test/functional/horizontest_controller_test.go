@@ -343,3 +343,43 @@ var _ = Describe("HorizonTest controller", func() {
 	})
 
 })
+
+var _ = Describe("HorizonTest webhook", func() {
+	var horizonTestName types.NamespacedName
+	var webhookClient client.Client
+	var warnings *admissionWarnings
+
+	BeforeEach(func() {
+		horizonTestName = types.NamespacedName{
+			Name:      "horizontest-tests",
+			Namespace: namespace,
+		}
+		webhookClient, warnings = NewWebhookClient()
+	})
+
+	Context("warnings", func() {
+		It("warns when privileged mode is enabled", func() {
+			spec := GetDefaultHorizonTestSpec()
+			spec["privileged"] = true
+			obj, err := CreateWithWebhookClient(webhookClient, "HorizonTest", horizonTestName, spec)
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+
+			Expect(*warnings).To(HaveLen(1))
+		})
+
+		It("warns when the spec is updated", func() {
+			obj, err := CreateWithWebhookClient(webhookClient, "HorizonTest", horizonTestName, GetDefaultHorizonTestSpec())
+			Expect(err).To(Succeed())
+			DeferCleanup(th.DeleteInstance, obj)
+			Expect(*warnings).To(BeEmpty())
+
+			Eventually(func(g Gomega) {
+				instance := GetHorizonTest(horizonTestName)
+				instance.Spec.ExtraFlag = "-k"
+				g.Expect(webhookClient.Update(ctx, instance)).To(Succeed())
+			}, timeout, interval).Should(Succeed())
+			Expect(*warnings).ToNot(BeEmpty())
+		})
+	})
+})
