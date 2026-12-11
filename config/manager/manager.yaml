@@ -68,6 +68,13 @@ spec:
         image: controller:latest
         name: manager
         ports: []
+        env:
+          - name: TEST_OPERATOR_ALLOWED_NAMESPACES
+            value: ""
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:

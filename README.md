@@ -65,6 +65,21 @@ you need to additionally delete the test-operator controller manager to test
 local changes. For more information, check out the section *Running Test Operator Locally*
 in our documentation.
 
+## Security: namespace allowlist
+
+test-operator only manages its CRs (Tempest, Tobiko, AnsibleTest, HorizonTest) in a set of
+admin-controlled namespaces. The list is configured with the `TEST_OPERATOR_ALLOWED_NAMESPACES`
+environment variable of the controller-manager deployment: a comma-separated list of namespaces,
+unset falls back to the built-in default (`openstack,openstack2,tobiko,test-operator-kuttl-tests`),
+and `*` allows all namespaces. The namespace the operator itself runs in is always allowed.
+
+Only allowlist admin-controlled namespaces: anyone with `edit` in an allowlisted namespace can
+make the operator deploy their own container images on cluster nodes.
+
+CRs in other namespaces are ignored — nothing is ever created for them, and they can be deleted
+freely. CRs that were already managed before this restriction may still hold the operator's
+finalizer; delete them by temporarily extending the allowlist or by removing the finalizer manually.
+
 ## License
 
 Copyright 2023.

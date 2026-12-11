@@ -1,0 +1,13 @@
+apiVersion: kuttl.dev/v1beta1
+kind: TestStep
+commands:
+  - script: |
+      set -e
+      sleep 30
+      # The CR lives outside the operator allowlist: it must never be
+      # reconciled, so no status conditions and no managed objects appear.
+      test -z "$(oc -n restricted-tenant get tempest tempest-restricted -o jsonpath='{.status.conditions}')"
+      test -z "$(oc -n restricted-tenant get pods -o name)"
+      test -z "$(oc -n restricted-tenant get serviceaccount tempest-tempest-restricted -o name 2>/dev/null)"
+      test -z "$(oc -n restricted-tenant get role tempest-tempest-restricted -o name 2>/dev/null)"
+      test -z "$(oc -n restricted-tenant get rolebinding tempest-tempest-restricted -o name 2>/dev/null)"
