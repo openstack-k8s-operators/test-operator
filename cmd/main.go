@@ -22,6 +22,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -31,6 +32,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -51,6 +53,12 @@ import (
 var (
 	scheme   = runtime.NewScheme()
 	setupLog = ctrl.Log.WithName("setup")
+)
+
+const (
+	allowedNamespacesEnvVar  = "TEST_OPERATOR_ALLOWED_NAMESPACES"
+	allowAllNamespaces       = "*"
+	defaultAllowedNamespaces = "openstack,openstack2,tobiko,test-operator-kuttl-tests"
 )
 
 func init() {
@@ -193,8 +201,30 @@ func main() {
 		})
 	}
 
+	// CVE-2026-133354: only watch admin-controlled namespaces.
+	cacheOptions := cache.Options{}
+	allowedNamespaces := strings.TrimSpace(os.Getenv(allowedNamespacesEnvVar))
+	if allowedNamespaces != allowAllNamespaces {
+		if allowedNamespaces == "" {
+			allowedNamespaces = defaultAllowedNamespaces
+		}
+		cacheOptions.DefaultNamespaces = map[string]cache.Config{}
+		for _, ns := range strings.Split(allowedNamespaces, ",") {
+			if ns = strings.TrimSpace(ns); ns != "" {
+				cacheOptions.DefaultNamespaces[ns] = cache.Config{}
+			}
+		}
+		if len(cacheOptions.DefaultNamespaces) == 0 {
+			for _, ns := range strings.Split(defaultAllowedNamespaces, ",") {
+				cacheOptions.DefaultNamespaces[ns] = cache.Config{}
+			}
+		}
+		setupLog.Info("Restricting watches to allowed namespaces", "namespaces", allowedNamespaces)
+	}
+
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,
+		Cache:                  cacheOptions,
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
