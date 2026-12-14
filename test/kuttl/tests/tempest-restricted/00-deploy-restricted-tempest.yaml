@@ -1,0 +1,16 @@
+apiVersion: kuttl.dev/v1beta1
+kind: TestStep
+commands:
+  - script: |
+      set -e
+      oc create namespace restricted-tenant
+      oc -n restricted-tenant apply -f - <<'EOF'
+      apiVersion: test.openstack.org/v1beta1
+      kind: Tempest
+      metadata:
+        name: tempest-restricted
+      spec:
+        tempestRun:
+          concurrency: 1
+          includeList: "^tempest.api.identity.v3.*"
+      EOF
