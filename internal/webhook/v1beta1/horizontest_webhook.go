@@ -19,12 +19,9 @@ package v1beta1
 import (
 	"context"
 	"errors"
-	"fmt"
 
-	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	testv1beta1 "github.com/openstack-k8s-operators/test-operator/api/v1beta1"
@@ -43,7 +40,7 @@ func SetupHorizonTestWebhookWithManager(mgr ctrl.Manager) error {
 	// Set up webhookClient for API webhook functions
 	testv1beta1.SetupWebhookClient(mgr.GetClient())
 
-	return ctrl.NewWebhookManagedBy(mgr).For(&testv1beta1.HorizonTest{}).
+	return ctrl.NewWebhookManagedBy(mgr, &testv1beta1.HorizonTest{}).
 		WithValidator(&HorizonTestCustomValidator{}).
 		WithDefaulter(&HorizonTestCustomDefaulter{}).
 		Complete()
@@ -56,15 +53,10 @@ func SetupHorizonTestWebhookWithManager(mgr ctrl.Manager) error {
 type HorizonTestCustomDefaulter struct {
 }
 
-var _ webhook.CustomDefaulter = &HorizonTestCustomDefaulter{}
+var _ admission.Defaulter[*testv1beta1.HorizonTest] = &HorizonTestCustomDefaulter{}
 
 // Default implements webhook.CustomDefaulter so a webhook will be registered for the Kind HorizonTest.
-func (d *HorizonTestCustomDefaulter) Default(_ context.Context, obj runtime.Object) error {
-	horizontest, ok := obj.(*testv1beta1.HorizonTest)
-
-	if !ok {
-		return fmt.Errorf("expected an HorizonTest object but got %T: %w", obj, ErrInvalidHorizonTestType)
-	}
+func (d *HorizonTestCustomDefaulter) Default(_ context.Context, horizontest *testv1beta1.HorizonTest) error {
 	horizontestlog.Info("Defaulting for HorizonTest", "name", horizontest.GetName())
 
 	// Call the default function from api/v1beta1
@@ -80,14 +72,10 @@ func (d *HorizonTestCustomDefaulter) Default(_ context.Context, obj runtime.Obje
 type HorizonTestCustomValidator struct {
 }
 
-var _ webhook.CustomValidator = &HorizonTestCustomValidator{}
+var _ admission.Validator[*testv1beta1.HorizonTest] = &HorizonTestCustomValidator{}
 
 // ValidateCreate implements webhook.CustomValidator so a webhook will be registered for the type HorizonTest.
-func (v *HorizonTestCustomValidator) ValidateCreate(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	horizontest, ok := obj.(*testv1beta1.HorizonTest)
-	if !ok {
-		return nil, fmt.Errorf("expected a HorizonTest object but got %T: %w", obj, ErrInvalidHorizonTestType)
-	}
+func (v *HorizonTestCustomValidator) ValidateCreate(_ context.Context, horizontest *testv1beta1.HorizonTest) (admission.Warnings, error) {
 	horizontestlog.Info("Validation for HorizonTest upon creation", "name", horizontest.GetName())
 
 	// Call the validation function from api/v1beta1
@@ -95,11 +83,7 @@ func (v *HorizonTestCustomValidator) ValidateCreate(_ context.Context, obj runti
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type HorizonTest.
-func (v *HorizonTestCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	horizontest, ok := newObj.(*testv1beta1.HorizonTest)
-	if !ok {
-		return nil, fmt.Errorf("expected a HorizonTest object for the newObj but got %T: %w", newObj, ErrInvalidHorizonTestType)
-	}
+func (v *HorizonTestCustomValidator) ValidateUpdate(_ context.Context, oldObj, horizontest *testv1beta1.HorizonTest) (admission.Warnings, error) {
 	horizontestlog.Info("Validation for HorizonTest upon update", "name", horizontest.GetName())
 
 	// Call the validation function from api/v1beta1
@@ -107,11 +91,7 @@ func (v *HorizonTestCustomValidator) ValidateUpdate(_ context.Context, oldObj, n
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type HorizonTest.
-func (v *HorizonTestCustomValidator) ValidateDelete(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	horizontest, ok := obj.(*testv1beta1.HorizonTest)
-	if !ok {
-		return nil, fmt.Errorf("expected a HorizonTest object but got %T: %w", obj, ErrInvalidHorizonTestType)
-	}
+func (v *HorizonTestCustomValidator) ValidateDelete(_ context.Context, horizontest *testv1beta1.HorizonTest) (admission.Warnings, error) {
 	horizontestlog.Info("Validation for HorizonTest upon deletion", "name", horizontest.GetName())
 
 	// Call the validation function from api/v1beta1

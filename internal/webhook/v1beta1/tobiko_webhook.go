@@ -19,12 +19,9 @@ package v1beta1
 import (
 	"context"
 	"errors"
-	"fmt"
 
-	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	testv1beta1 "github.com/openstack-k8s-operators/test-operator/api/v1beta1"
@@ -43,7 +40,7 @@ func SetupTobikoWebhookWithManager(mgr ctrl.Manager) error {
 	// Set up webhookClient for API webhook functions
 	testv1beta1.SetupWebhookClient(mgr.GetClient())
 
-	return ctrl.NewWebhookManagedBy(mgr).For(&testv1beta1.Tobiko{}).
+	return ctrl.NewWebhookManagedBy(mgr, &testv1beta1.Tobiko{}).
 		WithValidator(&TobikoCustomValidator{}).
 		WithDefaulter(&TobikoCustomDefaulter{}).
 		Complete()
@@ -56,15 +53,10 @@ func SetupTobikoWebhookWithManager(mgr ctrl.Manager) error {
 type TobikoCustomDefaulter struct {
 }
 
-var _ webhook.CustomDefaulter = &TobikoCustomDefaulter{}
+var _ admission.Defaulter[*testv1beta1.Tobiko] = &TobikoCustomDefaulter{}
 
 // Default implements webhook.CustomDefaulter so a webhook will be registered for the Kind Tobiko.
-func (d *TobikoCustomDefaulter) Default(_ context.Context, obj runtime.Object) error {
-	tobiko, ok := obj.(*testv1beta1.Tobiko)
-
-	if !ok {
-		return fmt.Errorf("expected an Tobiko object but got %T: %w", obj, ErrInvalidTobikoType)
-	}
+func (d *TobikoCustomDefaulter) Default(_ context.Context, tobiko *testv1beta1.Tobiko) error {
 	tobikolog.Info("Defaulting for Tobiko", "name", tobiko.GetName())
 
 	// Call the default function from api/v1beta1
@@ -80,14 +72,10 @@ func (d *TobikoCustomDefaulter) Default(_ context.Context, obj runtime.Object) e
 type TobikoCustomValidator struct {
 }
 
-var _ webhook.CustomValidator = &TobikoCustomValidator{}
+var _ admission.Validator[*testv1beta1.Tobiko] = &TobikoCustomValidator{}
 
 // ValidateCreate implements webhook.CustomValidator so a webhook will be registered for the type Tobiko.
-func (v *TobikoCustomValidator) ValidateCreate(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	tobiko, ok := obj.(*testv1beta1.Tobiko)
-	if !ok {
-		return nil, fmt.Errorf("expected a Tobiko object but got %T: %w", obj, ErrInvalidTobikoType)
-	}
+func (v *TobikoCustomValidator) ValidateCreate(_ context.Context, tobiko *testv1beta1.Tobiko) (admission.Warnings, error) {
 	tobikolog.Info("Validation for Tobiko upon creation", "name", tobiko.GetName())
 
 	// Call the validation function from api/v1beta1
@@ -95,11 +83,7 @@ func (v *TobikoCustomValidator) ValidateCreate(_ context.Context, obj runtime.Ob
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type Tobiko.
-func (v *TobikoCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	tobiko, ok := newObj.(*testv1beta1.Tobiko)
-	if !ok {
-		return nil, fmt.Errorf("expected a Tobiko object for the newObj but got %T: %w", newObj, ErrInvalidTobikoType)
-	}
+func (v *TobikoCustomValidator) ValidateUpdate(_ context.Context, oldObj, tobiko *testv1beta1.Tobiko) (admission.Warnings, error) {
 	tobikolog.Info("Validation for Tobiko upon update", "name", tobiko.GetName())
 
 	// Call the validation function from api/v1beta1
@@ -107,11 +91,7 @@ func (v *TobikoCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type Tobiko.
-func (v *TobikoCustomValidator) ValidateDelete(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	tobiko, ok := obj.(*testv1beta1.Tobiko)
-	if !ok {
-		return nil, fmt.Errorf("expected a Tobiko object but got %T: %w", obj, ErrInvalidTobikoType)
-	}
+func (v *TobikoCustomValidator) ValidateDelete(_ context.Context, tobiko *testv1beta1.Tobiko) (admission.Warnings, error) {
 	tobikolog.Info("Validation for Tobiko upon deletion", "name", tobiko.GetName())
 
 	// Call the validation function from api/v1beta1
