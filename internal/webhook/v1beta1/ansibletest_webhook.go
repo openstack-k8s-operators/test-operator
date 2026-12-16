@@ -20,12 +20,9 @@ package v1beta1
 import (
 	"context"
 	"errors"
-	"fmt"
 
-	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	testv1beta1 "github.com/openstack-k8s-operators/test-operator/api/v1beta1"
@@ -44,7 +41,7 @@ func SetupAnsibleTestWebhookWithManager(mgr ctrl.Manager) error {
 	// Set up webhookClient for API webhook functions
 	testv1beta1.SetupWebhookClient(mgr.GetClient())
 
-	return ctrl.NewWebhookManagedBy(mgr).For(&testv1beta1.AnsibleTest{}).
+	return ctrl.NewWebhookManagedBy(mgr, &testv1beta1.AnsibleTest{}).
 		WithValidator(&AnsibleTestCustomValidator{}).
 		WithDefaulter(&AnsibleTestCustomDefaulter{}).
 		Complete()
@@ -57,15 +54,10 @@ func SetupAnsibleTestWebhookWithManager(mgr ctrl.Manager) error {
 type AnsibleTestCustomDefaulter struct {
 }
 
-var _ webhook.CustomDefaulter = &AnsibleTestCustomDefaulter{}
+var _ admission.Defaulter[*testv1beta1.AnsibleTest] = &AnsibleTestCustomDefaulter{}
 
 // Default implements webhook.CustomDefaulter so a webhook will be registered for the Kind AnsibleTest.
-func (d *AnsibleTestCustomDefaulter) Default(_ context.Context, obj runtime.Object) error {
-	ansibletest, ok := obj.(*testv1beta1.AnsibleTest)
-
-	if !ok {
-		return fmt.Errorf("expected an AnsibleTest object but got %T: %w", obj, ErrInvalidAnsibleTestType)
-	}
+func (d *AnsibleTestCustomDefaulter) Default(_ context.Context, ansibletest *testv1beta1.AnsibleTest) error {
 	ansibletestlog.Info("Defaulting for AnsibleTest", "name", ansibletest.GetName())
 
 	// Call the default function from api/v1beta1
@@ -81,14 +73,10 @@ func (d *AnsibleTestCustomDefaulter) Default(_ context.Context, obj runtime.Obje
 type AnsibleTestCustomValidator struct {
 }
 
-var _ webhook.CustomValidator = &AnsibleTestCustomValidator{}
+var _ admission.Validator[*testv1beta1.AnsibleTest] = &AnsibleTestCustomValidator{}
 
 // ValidateCreate implements webhook.CustomValidator so a webhook will be registered for the type AnsibleTest.
-func (v *AnsibleTestCustomValidator) ValidateCreate(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	ansibletest, ok := obj.(*testv1beta1.AnsibleTest)
-	if !ok {
-		return nil, fmt.Errorf("expected a AnsibleTest object but got %T: %w", obj, ErrInvalidAnsibleTestType)
-	}
+func (v *AnsibleTestCustomValidator) ValidateCreate(_ context.Context, ansibletest *testv1beta1.AnsibleTest) (admission.Warnings, error) {
 	ansibletestlog.Info("Validation for AnsibleTest upon creation", "name", ansibletest.GetName())
 
 	// Call the validation function from api/v1beta1
@@ -96,11 +84,7 @@ func (v *AnsibleTestCustomValidator) ValidateCreate(_ context.Context, obj runti
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type AnsibleTest.
-func (v *AnsibleTestCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	ansibletest, ok := newObj.(*testv1beta1.AnsibleTest)
-	if !ok {
-		return nil, fmt.Errorf("expected a AnsibleTest object for the newObj but got %T: %w", newObj, ErrInvalidAnsibleTestType)
-	}
+func (v *AnsibleTestCustomValidator) ValidateUpdate(_ context.Context, oldObj, ansibletest *testv1beta1.AnsibleTest) (admission.Warnings, error) {
 	ansibletestlog.Info("Validation for AnsibleTest upon update", "name", ansibletest.GetName())
 
 	// Call the validation function from api/v1beta1
@@ -108,11 +92,7 @@ func (v *AnsibleTestCustomValidator) ValidateUpdate(_ context.Context, oldObj, n
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type AnsibleTest.
-func (v *AnsibleTestCustomValidator) ValidateDelete(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	ansibletest, ok := obj.(*testv1beta1.AnsibleTest)
-	if !ok {
-		return nil, fmt.Errorf("expected a AnsibleTest object but got %T: %w", obj, ErrInvalidAnsibleTestType)
-	}
+func (v *AnsibleTestCustomValidator) ValidateDelete(_ context.Context, ansibletest *testv1beta1.AnsibleTest) (admission.Warnings, error) {
 	ansibletestlog.Info("Validation for AnsibleTest upon deletion", "name", ansibletest.GetName())
 
 	// Call the validation function from api/v1beta1
