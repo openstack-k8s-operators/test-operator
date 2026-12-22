@@ -4,15 +4,19 @@
     name: test-operator-s2i-testing
     github-check:
       jobs:
-        - test-operator-s2i-content-provider
+        - openstack-s2i-content-provider:
+            vars: &openstack_s2i_content_provider_vars
+              cifmw_install_yamls_sdk_version: v1.41.1
+              s2i_ci_images:
+                - tempest/tempest
+                - tobiko/tobiko
+                - ansible-test/ansible-test
+                - horizontest/horizontest
         - test-operator-kuttl-s2i:
-            dependencies:
-              - openstack-k8s-operators-content-provider
-              - test-operator-s2i-content-provider
+            dependencies: &test_operator_s2i_test_dependencies
+              - openstack-s2i-content-provider
         - test-operator-s2i-test:
-            dependencies:
-              - openstack-k8s-operators-content-provider
-              - test-operator-s2i-content-provider
+            dependencies: *test_operator_s2i_test_dependencies
 
 # project template to be used in the s2i repository
 - project-template:
@@ -35,12 +39,12 @@
       - test-operator-s2i-testing
     github-check:
       jobs:
-        - openstack-k8s-operators-content-provider:
+        - openstack-s2i-content-provider:
             vars:
               cifmw_install_yamls_sdk_version: v1.41.1
         - test-operator-kuttl:
             dependencies:
-              - openstack-k8s-operators-content-provider
+              - openstack-s2i-content-provider
         - podified-multinode-edpm-deployment-crc-test-operator:
             dependencies:
-              - openstack-k8s-operators-content-provider
+              - openstack-s2i-content-provider

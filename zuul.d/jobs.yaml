@@ -208,22 +208,6 @@
         override-checkout: main
 
 - job:
-    name: test-operator-s2i-content-provider
-    parent: s2i-openstack-container-content-provider
-    description: |
-      Build the s2i test-framework images consumed by
-      test-operator-s2i-test and test-operator-kuttl-s2i.
-    required-projects:
-      - name: openstack-k8s-operators/s2i-openstack-containers
-        override-checkout: main
-    vars:
-      s2i_ci_images:
-        - tempest/tempest
-        - tobiko/tobiko
-        - ansible-test/ansible-test
-        - horizontest/horizontest
-
-- job:
     name: test-operator-kuttl-s2i
     parent: test-operator-kuttl
     description: |
@@ -261,7 +245,7 @@
     description: |
       Validate speculatively-built s2i test-framework images against a
       live OpenStack deployment. The s2i-built images from
-      test-operator-s2i-content-provider are pinned via
+      openstack-s2i-content-provider are pinned via
       cifmw_test_operator_* image vars (test workloads, not
       OpenStackVersion fields).
     vars:
